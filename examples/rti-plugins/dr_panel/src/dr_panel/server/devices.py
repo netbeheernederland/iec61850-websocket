@@ -815,11 +815,8 @@ class PotentiometerDevice(InputDevice):
     def _read_mcp3008(self, channel: int) -> int:
         if not self._spi:
             return 0
-        cmd = 0b11 << 6
-        cmd |= (channel & 0x07) << 3
-        adc = self._spi.xfer2([cmd, 0, 0])
-        data = ((adc[1] & 0x03) << 8) | adc[2]
-        return data
+        adc = self._spi.xfer2([0x01, (0x08 | (channel & 0x07)) << 4, 0])
+        return ((adc[1] & 0x03) << 8) | adc[2]
 
     def _read_ads1115(self, channel: int) -> int:
         if not self._adc:

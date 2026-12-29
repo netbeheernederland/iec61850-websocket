@@ -21,6 +21,7 @@ import logging
 import re
 
 from websockets.exceptions import ConnectionClosedError, ConnectionClosedOK
+from websockets.protocol import State
 
 from ws61850.asn1.encode_decode import decode_tpaa_message, encode_tpaa_message
 from ws61850.iec61850.data_model.helper import get_now_time
@@ -350,13 +351,45 @@ class IEC61850Server:
         await self.ready_event.wait()
         await self.periodic_report()
 
+    def detach_reports(self, session):
+        """Keep only the authenticated owner while an enabled URCB is offline."""
+        for control in self.server_report_controls:
+            if control.rcb.client_connection is session and not control.rcb.buffered:
+                control.rcb.client_connection = None
+                control.resume_scope = (
+                    (session.cp, session.report_scope)
+                    if control.rptEna and session.report_scope is not None
+                    else None
+                )
+
+    def _resume_reports(self, session):
+        if session.report_scope is None or session.cp != self.cp:
+            return
+        for control in self.server_report_controls:
+            if (
+                control.rptEna
+                and control.resume_scope == (session.cp, session.report_scope)
+                and control.rcb.client_connection is None
+            ):
+                control.rcb.client_connection = session
+                control.resume_scope = None
+
+    @staticmethod
+    def _can_report(control):
+        session = control.rcb.client_connection
+        return (
+            control.rptEna
+            and session is not None
+            and getattr(session.websocket, "state", State.OPEN) == State.OPEN
+        )
+
     async def check_for_changed_trigger(self, data_attribute):
         """
         Function checks if a report needs to be sent following a value change
         """
         try:
             for server_report_control in self.server_report_controls:
-                if server_report_control.rptEna:
+                if self._can_report(server_report_control):
                     try:
                         if server_report_control.rcb.trg_ops.get(
                             "dchg"
@@ -388,32 +421,26 @@ class IEC61850Server:
                                             ReasonForInclusionInLog(dataChange=True),
                                         )
                                     ]
-                                if (
-                                    server_report_control.rcb.client_connection
-                                    is not None
-                                ):
-                                    server_report_control.time_of_entry = get_now_time()
-                                    tpaa_report = create_tpaa_report(
-                                        server_report_control,
-                                        da_list,
-                                        server_report_control.rcb.client_connection.associate_id,
+                                server_report_control.time_of_entry = get_now_time()
+                                tpaa_report = create_tpaa_report(
+                                    server_report_control,
+                                    da_list,
+                                    server_report_control.rcb.client_connection.associate_id,
+                                )
+                                encoded_report = encode_tpaa_message(
+                                    tpaa_report,
+                                    server_report_control.rcb.client_connection.is_ber_protocol,
+                                )
+                                await server_report_control.rcb.client_connection.websocket.send(
+                                    encoded_report
+                                )
+                                if self.send_msg_callback is not None:
+                                    self.send_msg_callback(
+                                        encoded_report, datetime.datetime.now()
                                     )
-                                    encoded_report = encode_tpaa_message(
-                                        tpaa_report,
-                                        server_report_control.rcb.client_connection.is_ber_protocol,
-                                    )
-                                    await server_report_control.rcb.client_connection.websocket.send(
-                                        encoded_report
-                                    )
-                                    if self.send_msg_callback is not None:
-                                        self.send_msg_callback(
-                                            encoded_report, datetime.datetime.now()
-                                        )
-                                    server_report_control.seq_num += 1
-                                else:
-                                    logger.info("Client connection is null!")
+                                server_report_control.seq_num += 1
                     except Exception as e:
-                        logger.error("Error in send_event_based_report:", e)
+                        logger.error("Error in send_event_based_report: %s", e)
 
         except asyncio.CancelledError:
             logger.info("Report sending task cancelled.")
@@ -422,10 +449,9 @@ class IEC61850Server:
         """Send a report every `interval` second without blocking receive loop."""
         try:
             while True:
-                if (
-                    server_report_control.rptEna
-                    and server_report_control.rcb.trg_ops.get("integrity")
-                ):
+                if self._can_report(
+                    server_report_control
+                ) and server_report_control.rcb.trg_ops.get("integrity"):
                     obj_ref = server_report_control.rcb.dataset_name
                     dataset = self.find_ds_in_tree(obj_ref)
                     if dataset is not None:
@@ -468,11 +494,11 @@ class IEC61850Server:
         except ConnectionClosedError as e:
             current_task = asyncio.current_task()
             current_task.cancel()
-            logger.error("[Report task]: connection closed:", e)
+            logger.error("[Report task]: connection closed: %s", e)
         except Exception as e:
             current_task = asyncio.current_task()
             current_task.cancel()
-            logger.error("Error in send_report_periodically:", e)
+            logger.error("Error in send_report_periodically: %s", e)
 
     async def periodic_report(self):
         """Send a report every `interval` second without blocking receive loop."""
@@ -516,6 +542,7 @@ class IEC61850Server:
                 await websocket.send(response)
                 if self.send_msg_callback is not None:
                     self.send_msg_callback(response, datetime.datetime.now())
+                self._resume_reports(websocket_info)
                 self.ready_event.set()
                 logger.info(
                     "Association accepted cp=%r associate_id=%r max_msg_size=%s",

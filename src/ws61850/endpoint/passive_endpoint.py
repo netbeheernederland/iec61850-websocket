@@ -407,6 +407,7 @@ class PassiveEndpoint:
     # ------------------------------------------------------------------
 
     async def handle_client(self, websocket) -> None:
+        selected_server = websocket_info = None
         path = websocket.request.path
         clean_path = path.lstrip("/")
         protocol = websocket.subprotocol
@@ -439,18 +440,14 @@ class PassiveEndpoint:
                     self.websocket_info_list.append(websocket_info)
 
                     if self._oauth_enable:
-                        current_access_token = next(
-                            (
-                                item
-                                for item in self.access_token_list
-                                if item["cp"] == clean_path
-                            ),
-                            None,
-                        )
-                        websocket_info.expiry_task = asyncio.create_task(
-                            self._close_on_expiry_impl(
-                                websocket, current_access_token["access_token"]["exp"]
+                        claims = websocket.token_claims
+                        if claims.subject:
+                            websocket_info.report_scope = (
+                                self._token_issuer,
+                                claims.subject,
                             )
+                        websocket_info.expiry_task = asyncio.create_task(
+                            self._close_on_expiry_impl(websocket, claims.expiry)
                         )
                         logger.debug(
                             "Token expiry task scheduled for cp=%r", clean_path
@@ -629,6 +626,8 @@ class PassiveEndpoint:
             )
 
         finally:
+            if selected_server is not None and websocket_info is not None:
+                selected_server.detach_reports(websocket_info)
             await websocket.wait_closed()
             logger.info(
                 "Client disconnected: %s cp=%r", websocket.remote_address, clean_path
@@ -680,6 +679,9 @@ class PassiveEndpoint:
             logger.info(
                 "OAuth: token accepted for cp=%r expires_at=%s", cp, claims.expiry
             )
+            # Bind validated claims to this handshake, even if another
+            # connection authenticates on the same path before dispatch.
+            connection.token_claims = claims
             # Replace any stale entry for this cp so handle_client always sees
             # the token that was just validated for THIS connection attempt,
             # not a leftover from an earlier one.

@@ -28,6 +28,7 @@ class WebSocketInfo:
         self.invoke_id = 0
         self.cp = cp
         self.expiry_task = None
+        self.report_scope = None
         self.access_token = access_token
         self.is_ber_protocol: bool = False
 

@@ -350,6 +350,9 @@ class ActiveEndpoint:
         (by design, when token refresh is disabled).
         """
         self._reconnect_policy.reset()
+        # A refreshed bearer token belongs to this dial-out loop only.
+        # A new start (including credential changes) gets a new identity.
+        report_scope = object()
         first = True
         while first or self._reconnect_policy.should_reconnect():
             first = False
@@ -361,7 +364,12 @@ class ActiveEndpoint:
                 )
 
                 await self._connect_once(
-                    hostname, port, cp, access_token=token, protocol=protocol
+                    hostname,
+                    port,
+                    cp,
+                    access_token=token,
+                    protocol=protocol,
+                    report_scope=report_scope if token else None,
                 )
                 self._reconnect_policy.reset()
             except (ConnectionRefusedError, OSError) as e:
@@ -428,7 +436,14 @@ class ActiveEndpoint:
     # ------------------------------------------------------------------
 
     async def _connect_once(
-        self, hostname: str, port: int, cp: str, *, access_token=None, protocol=None
+        self,
+        hostname: str,
+        port: int,
+        cp: str,
+        *,
+        access_token=None,
+        protocol=None,
+        report_scope=None,
     ) -> None:
         scheme = "wss" if self._tls_config else "ws"
         uri = f"{scheme}://{hostname}:{int(port)}/{cp}"
@@ -449,6 +464,7 @@ class ActiveEndpoint:
             logger.info("WebSocket connection established to %s", uri)
             self._notify_error(cp, None)
             websocket_info = None
+            selected_server = None
 
             try:
                 if self._is_direct:
@@ -590,6 +606,7 @@ class ActiveEndpoint:
                         if protocol and "iec61850-tpaa-ber-v1" in protocol:
                             websocket_info.is_ber_protocol = True
                             logger.debug("BER encoding selected for cp=%r", cp)
+                        websocket_info.report_scope = report_scope
                         self.websocket_info_list.append(websocket_info)
 
                         async for message in websocket:
@@ -612,8 +629,8 @@ class ActiveEndpoint:
                 else:
                     logger.info(
                         "Connection closed unexpectedly: code=%s, reason=%s",
-                        e.code,
-                        e.reason,
+                        websocket.close_code,
+                        websocket.close_reason,
                     )
 
             except websockets.exceptions.ConnectionClosedOK:
@@ -623,6 +640,8 @@ class ActiveEndpoint:
                 logger.exception("Unhandled error in active session: %s", e)
 
             finally:
+                if selected_server is not None and websocket_info is not None:
+                    selected_server.detach_reports(websocket_info)
                 logger.info("Client disconnected: %s", websocket.remote_address)
                 await self._on_connection_closed(cp)
 

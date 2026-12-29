@@ -133,11 +133,23 @@ class ReportService:
         )
         if urcb is not None and urcb.rcb.buffered is False:
             service = decoded_message[1]["service"]
-            result = assign_urcb_value(urcb, service[1], iec61850_server)
+            values = service[1]
+            # A configuration or GI write must not implicitly subscribe a
+            # different session to an already enabled report.
+            if (
+                urcb.rptEna
+                and urcb.rcb.client_connection is not websocket_info
+                and "rptEna" not in values
+            ):
+                return create_tpaa_service_error_response(
+                    invoke_id, associate_id, "instanceLockedByOtherClient"
+                ), None
+            result = assign_urcb_value(urcb, values, iec61850_server)
             if result == "ok":
+                urcb.resume_scope = None
+                urcb.rcb.client_connection = websocket_info if urcb.rptEna else None
                 await self.reset_report_task(urcb_ref, iec61850_server)
 
-            urcb.rcb.client_connection = websocket_info
             response = create_tpaa_response_set_urcb_values(
                 invoke_id, associate_id, result
             )

@@ -63,6 +63,7 @@ class ServerReportControl:
         self.rsvdTimeSec = 0
         self.time_of_entry = timestamp_zero
         self.owner = None
+        self.resume_scope = None
         self.rptEna: bool = False
 
 

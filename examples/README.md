@@ -17,6 +17,7 @@ repository root.
 | [`ws61850_interactive/`](ws61850_interactive/README.md) | An interactive console on the passive side: type ACSI service calls and see the responses |
 | [`rti-demo/`](rti-demo/README.md) | The full RTI demo: RTI-FSP, RTI-SO, BFF and React HMI, locally or in Docker |
 | [`rti-plugins/`](rti-plugins/README.md) | The plugins the demo's FSPs and SO connect to: dr_leds (two simulated LEDs, the default) and dr_panel (a Raspberry Pi's LEDs, buttons, potentiometers and displays) |
+| [`rti-hardware/`](rti-hardware/README.md) | The hardware sources of the demo box: the case (OpenSCAD) and the IO board (KiCad) |
 
 The example IED models are JSON files: `ws61850_mode/ied_model1.json`, `ws61850_mode/ied_model2.json` and
 `ws61850_interactive/ied_model1.json`.

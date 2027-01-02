@@ -55,3 +55,12 @@ path = [
 ]
 SPDX-FileCopyrightText = "2026 Netbeheer Nederland"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Hardware design files of the demo box: the case and the IO board.
+[[annotations]]
+path = [
+  "examples/rti-hardware/openscad/**",
+  "examples/rti-hardware/kicad/**",
+]
+SPDX-FileCopyrightText = "2026 Netbeheer Nederland"
+SPDX-License-Identifier = "Apache-2.0"

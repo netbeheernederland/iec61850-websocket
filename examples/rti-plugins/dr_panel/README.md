@@ -117,6 +117,8 @@ in its own environment (`.venv` here, with the Raspberry Pi packages), the secon
 
 ### Hardware Requirements
 
+The design files of the demo box, its case and IO board, are in [rti-hardware](../../rti-hardware/README.md).
+
 For **physical hardware operation** (not mock mode):
 
 - **Raspberry Pi** (any model with GPIO header)

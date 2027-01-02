@@ -46,17 +46,22 @@ Open `kicad/project.kicad_pro`. The board plugs onto the Raspberry Pi's 40-pin h
 | SW2, SW1 | Push button, Omron B3F-40xx footprint | GPIO 4, 23 | `button1`, `button2` |
 | RV1, RV2 | Potentiometer (10 kΩ) | MCP3008 CH0, CH1 | `pot1`, `pot2` |
 | R7, R6 | Series resistor, value not in the schematic | RV1, RV2 wiper to CH0, CH1 | |
-| C3, C2 | Capacitor, value not in the schematic | RV1, RV2 pin 3 to GND | |
+| C3, C2 | Filter capacitor, value not in the schematic | MCP3008 CH0, CH1 to GND | |
 
 The schematic has no component values. The values above are those the
 [dr_panel README](../rti-plugins/dr_panel/README.md#hardware-requirements) recommends. The shipped `io_config.json` also
 has `button3`, `pot3`, `pot4` and two LCDs, which are not on this board.
 
-### Known issues
+The board is 93.5 x 86.9 mm with two copper layers; the back is a ground plane. The design passes KiCad's electrical and
+design rule checks without errors, but no board has been built from this version yet. Choose the values of R6, R7, C2
+and C3 before building one.
 
-Solve these before ordering boards:
+After a change, run the checks and export the Gerber and drill files again, from `kicad/`:
 
-- MCP3008 pin 9 (DGND) is not connected. It has to go to GND.
-- The board has no outline on `Edge.Cuts`, so the Gerber outline file is empty. A rectangle of about 93.5 x 86.9 mm is
-  drawn on the front copper layer instead.
-- RV1 and RV2 pin 3 reaches GND only through C3 and C2, so the potentiometers have no direct connection to GND.
+```bash
+kicad-cli sch erc project.kicad_sch
+kicad-cli pcb drc --refill-zones --save-board --schematic-parity project.kicad_pcb
+kicad-cli pcb export gerbers --no-x2 --use-drill-file-origin \
+  -l F.Cu,B.Cu,F.Mask,B.Mask,F.Silkscreen,B.Silkscreen,Edge.Cuts -o fab/ project.kicad_pcb
+kicad-cli pcb export drill --excellon-separate-th --drill-origin plot -o fab/ project.kicad_pcb
+```
